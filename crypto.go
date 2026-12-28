@@ -68,6 +68,8 @@ func (c *Client) checkCode(amount, merchantID, orderNo, tradeNo string) string {
 	return sha256Upper("HashIV=" + c.cfg.HashIV + "&" + fields.Encode() + "&HashKey=" + c.cfg.HashKey)
 }
 
+// sameHash ignores case: the manuals print upper case, and refusing a real
+// notification over its spelling would lose a payment.
 func sameHash(got, want string) bool {
-	return subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
+	return subtle.ConstantTimeCompare([]byte(strings.ToUpper(strings.TrimSpace(got))), []byte(want)) == 1
 }

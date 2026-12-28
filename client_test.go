@@ -322,6 +322,9 @@ func TestPeriodForm(t *testing.T) {
 		"ProdDesc": "月費", "PeriodAmt": "990", "PeriodType": "M", "PeriodPoint": "05", "PeriodStartType": "2",
 		"PeriodTimes": "12", "PayerEmail": "a@example.com", "OrderInfo": "N", "NotifyURL": "https://shop.example/period",
 	})
+	if got := formValue(form, "MerchantID_"); got != newebpaytest.MerchantID || !strings.HasSuffix(form.Action, "/MPG/period") {
+		t.Errorf("MerchantID_ = %q, action = %s", got, form.Action)
+	}
 	unlimited := req
 	unlimited.Times, unlimited.Unlimited = 0, true
 	if got := openForm(t, must[*newebpay.Form](t)(client.PeriodForm(unlimited)), "PostData_").Get("PeriodTimes"); got != "NE" {
@@ -553,6 +556,7 @@ func TestTradeCallbackRejects(t *testing.T) {
 		"empty":         {url.Values{}, newebpay.ErrInvalidSignature},
 		"other store":   {newebpaytest.TradeCallback("SUCCESS", "", paid(map[string]any{"MerchantID": "MS2"})), newebpay.ErrInvalidSignature},
 		"no amount":     {newebpaytest.TradeCallback("SUCCESS", "", paid(map[string]any{"Amt": nil})), newebpay.ErrMalformed},
+		"dash amount":   {newebpaytest.TradeCallback("SUCCESS", "", paid(map[string]any{"Amt": "-"})), newebpay.ErrMalformed},
 		"broken amount": {newebpaytest.TradeCallback("SUCCESS", "", paid(map[string]any{"Amt": "1,000"})), newebpay.ErrMalformed},
 		"GCM":           {gcm, newebpay.ErrMalformed},
 	} {

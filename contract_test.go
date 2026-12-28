@@ -212,10 +212,26 @@ func TestServerRequestParameters(t *testing.T) {
 				t.Fatalf("sent %d requests", len(requests))
 			}
 			expect(t, paramsOf(requests[0].Params), tc.want)
+			envelope := "MerchantID_"
+			if name == "trade query" {
+				envelope = "MerchantID"
+			}
+			if got := requests[0].Form.Get(envelope); got != newebpaytest.MerchantID {
+				t.Errorf("%s = %q", envelope, got)
+			}
 			if got := requests[0].Header.Get("User-Agent"); got != "shop/1.0" {
 				t.Errorf("User-Agent = %q", got)
 			}
 		})
+	}
+}
+
+func TestLowerCaseHashIsAccepted(t *testing.T) {
+	client, _ := setup(t)
+	form := newebpaytest.TradeCallback("SUCCESS", "", paid(nil))
+	form.Set("TradeSha", strings.ToLower(form.Get("TradeSha")))
+	if _, err := client.ParseTradeCallback(form); err != nil {
+		t.Error(err)
 	}
 }
 
@@ -437,6 +453,7 @@ func TestPeriodCallbackFailuresLookTheSame(t *testing.T) {
 		"no trade number": result(map[string]any{"TradeNo": ""}),
 		"no store":        result(map[string]any{"MerchantID": ""}),
 		"other store":     result(map[string]any{"MerchantID": "MS2"}),
+		"dash amount":     result(map[string]any{"AuthAmt": "-"}),
 		"broken amount":   result(map[string]any{"AuthAmt": "1,000"}),
 	}
 	var first error
@@ -484,6 +501,19 @@ func TestChargeOfLongOrderNumberCanBeQueried(t *testing.T) {
 // After a refund that timed out but applied, the next one is refused for lack
 // of balance. That must not read as "nothing was refunded".
 func TestRefundPastTheBalanceIsAState(t *testing.T) {
+	client, server := setup(t)
+	server.PutTrade(newebpaytest.Trade{MerchantOrderNo: "o1", TradeNo: "T1", Amount: 9, TradeStatus: "1", CloseStatus: "3"})
+	server.Queue(newebpaytest.PathClose, newebpaytest.Response{Apply: true, StatusCode: 502})
+	refund := func() error {
+		_, err := client.Refund(context.Background(), newebpay.CardRequest{MerchantOrderNo: "o1", Amount: 9})
+		return err
+	}
+	if err := refund(); !newebpay.IsUnknownOutcome(err) {
+		t.Fatalf("first refund: %v", err)
+	}
+	if err := refund(); !errors.Is(err, newebpay.ErrTransactionState) {
+		t.Errorf("second refund: %v", err)
+	}
 	for _, code := range []string{"TRA10036", "TRA10039", "TRA20028", "1105", "1116"} {
 		if info, _ := newebpay.LookupCode(code); info.Kind != newebpay.KindTransactionState {
 			t.Errorf("%s = %s", code, info.Kind)

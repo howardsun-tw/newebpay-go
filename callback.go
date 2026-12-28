@@ -153,9 +153,10 @@ func (c *Client) ParseTradeCallback(form url.Values) (*TradeCallback, error) {
 		Raw:             rec.raw(),
 	}
 	if callback.Status == statusSuccess {
-		for _, name := range []string{"MerchantID", "MerchantOrderNo", "TradeNo", "Amt", "PaymentType"} {
+		for _, name := range []string{"MerchantID", "MerchantOrderNo", "TradeNo", "PaymentType"} {
 			r.need(name)
 		}
+		r.needInteger("Amt")
 	}
 	if err := errors.Join(top.err, r.err); err != nil {
 		return nil, &Error{Op: op, Kind: KindMalformed, Err: err}
@@ -342,7 +343,7 @@ func (c *Client) parsePeriodCallback(form url.Values) (*PeriodCallback, error) {
 		}
 		if success {
 			r.need("TradeNo")
-			r.need("AuthAmt")
+			r.needInteger("AuthAmt")
 		}
 	case success:
 		callback.Created = &PeriodCreated{
