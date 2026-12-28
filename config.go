@@ -53,7 +53,9 @@ type Config struct {
 	Now func() time.Time
 
 	// Logf receives one line per request: path, HTTP status, outcome and
-	// duration. It never receives keys, payloads or customer data.
+	// duration. It also receives the reason a periodic callback was refused,
+	// which the returned error leaves out on purpose. It never receives keys,
+	// payloads or customer data.
 	Logf func(format string, args ...any)
 }
 

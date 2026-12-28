@@ -113,14 +113,18 @@ form, err := client.PeriodForm(newebpay.PeriodRequest{
 ```
 
 The same NotifyURL receives the sign-up and every charge. `ParsePeriodCallback` tells them
-apart: `Created`, `Charge` (check `ChargeSucceeded()`) or `CardUpdate`. Store
+apart: `Created`, `Charge` (check `ClaimsCharged()`) or `CardUpdate`. Store
 `Created.PeriodNo`; every later call needs it.
 
 - With `StartTenDollarCheck` the sign-up callback also has a `TradeNo`, for the TWD 10
   authorisation that NewebPay cancels. It is not a payment.
 - A failed charge does not end the mandate. NewebPay continues with the next period.
-- These callbacks are encrypted but not signed, so they cannot prove they were not altered.
-  Compare the amount with your own record and confirm with `QueryPeriod`.
+- These callbacks are encrypted but not signed, so `ClaimsCharged()` is a claim and not proof.
+  Compare the amount with your own record, look the charge up at NewebPay, and put an
+  unguessable token in each NotifyURL.
+- Every `ParsePeriodCallback` failure is the same `ErrInvalidSignature`. Answer all of them the
+  same way, or the endpoint becomes a padding oracle that lets callbacks be forged. The reason
+  goes to `Config.Logf`.
 
 ## Errors
 

@@ -69,5 +69,5 @@ func (c *Client) checkCode(amount, merchantID, orderNo, tradeNo string) string {
 }
 
 func sameHash(got, want string) bool {
-	return subtle.ConstantTimeCompare([]byte(strings.ToUpper(strings.TrimSpace(got))), []byte(want)) == 1
+	return subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
 }

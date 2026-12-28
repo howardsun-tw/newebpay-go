@@ -30,13 +30,19 @@ func (c *checker) fail(field, problem string) {
 	}
 }
 
-func (c *checker) orderNo(field, value string) {
-	ok := value != "" && len(value) <= 30
+// maxQueryOrderNo leaves room for the "_{n}" NewebPay appends to a 30-character
+// order number for each charge of a mandate.
+const maxQueryOrderNo = 36
+
+func (c *checker) orderNo(field, value string) { c.orderNoUpTo(field, value, 30) }
+
+func (c *checker) orderNoUpTo(field, value string, limit int) {
+	ok := value != "" && len(value) <= limit
 	for _, r := range value {
 		ok = ok && (isAlnum(r) || r == '_')
 	}
 	if !ok {
-		c.fail(field, "must be 1 to 30 letters, digits or underscores")
+		c.fail(field, fmt.Sprintf("must be 1 to %d letters, digits or underscores", limit))
 	}
 }
 

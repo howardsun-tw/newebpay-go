@@ -49,8 +49,14 @@ one payment, query, refund and mandate on the testing host with your own store.
 - The card updater (CAU) section does not say whether its body is encrypted. The SDK expects
   the same `Period` field as the other notifications; untested.
 
+- No example shows a mandate with `PeriodTimes=NE`. Its counts are returned as text, so a value
+  that is not a number does not fail a successful answer; untested.
+- A charge's OrderNo is "{order}_{n}" and can pass the 30-character limit of a trade query. The
+  SDK allows 36 characters there; whether NewebPay finds such a charge is untested.
+
 ## Not implemented
 
 - `EncryptType=1` (AES/GCM). The manual gives no format for the authentication tag. A
   callback that uses it returns `ErrMalformed`.
-- `RespondType=String` in requests. The SDK always asks for JSON and reads both.
+- `RespondType=String` in requests. The SDK always asks for JSON. It reads both formats, except
+  in periodic callbacks, where it accepts only JSON because they carry no signature.

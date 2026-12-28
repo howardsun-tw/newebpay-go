@@ -13,8 +13,9 @@ type Kind string
 const (
 	// KindDeclined is a refusal of the payment itself. No money moved.
 	KindDeclined Kind = "declined"
-	// KindInvalidRequest means NewebPay rejected the parameters. Nothing was
-	// applied.
+	// KindInvalidRequest means NewebPay rejected the parameters. This request
+	// was not applied; an earlier one with an unknown outcome still may have
+	// been.
 	KindInvalidRequest Kind = "invalid_request"
 	// KindUnauthorized means the store, its keys or its permissions were not
 	// accepted. Nothing was applied.
@@ -35,7 +36,8 @@ const (
 	// KindInvalidInput is a local validation failure. No request was sent.
 	KindInvalidInput Kind = "invalid_input"
 	// KindInvalidSignature means a payload was not produced with this store's
-	// keys. Do not act on it.
+	// keys. A periodic callback that cannot be read has this kind too: it has no
+	// signature that would tell the two apart. Do not act on it.
 	KindInvalidSignature Kind = "invalid_signature"
 	// KindMalformed means an authentic callback lacks a parameter NewebPay
 	// documents, or carries one the SDK cannot read.

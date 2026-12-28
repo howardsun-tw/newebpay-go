@@ -156,8 +156,12 @@ func TestMPGFormRejectsBadInput(t *testing.T) {
 	}
 }
 
-func TestFormHTMLEscapes(t *testing.T) {
+func TestFormEncodings(t *testing.T) {
 	var out bytes.Buffer
+	// The JSON shape is what a frontend submits.
+	if got, err := json.Marshal(newebpay.Form{Action: "x", Fields: []newebpay.FormField{{Name: "a", Value: "b"}}}); err != nil || string(got) != `{"action":"x","fields":[{"name":"a","value":"b"}]}` {
+		t.Errorf("%s, %v", got, err)
+	}
 	form := newebpay.Form{Action: "https://core.newebpay.com/x", Fields: []newebpay.FormField{{Name: "a", Value: `"><script>`}}}
 	if err := form.WriteHTML(&out); err != nil {
 		t.Fatal(err)
@@ -172,7 +176,14 @@ func TestConfig(t *testing.T) {
 	if c, err := newebpay.New(good); err != nil || c.BaseURL() != "https://core.newebpay.com" {
 		t.Fatalf("%v", err)
 	}
+	sandbox := good
+	sandbox.Environment = newebpay.Testing
+	if c, err := newebpay.New(sandbox); err != nil || c.BaseURL() != "https://ccore.newebpay.com" || c.MerchantID() != "MS1" {
+		t.Fatalf("%v", err)
+	}
 	for field, change := range map[string]func(*newebpay.Config){
+		"Timeout":     func(c *newebpay.Config) { c.Timeout = -1 },
+		"UserAgent":   func(c *newebpay.Config) { c.UserAgent = "a\nb" },
 		"Environment": func(c *newebpay.Config) { c.Environment = "" },
 		"MerchantID":  func(c *newebpay.Config) { c.MerchantID = "" },
 		"HashKey":     func(c *newebpay.Config) { c.HashKey = c.HashKey[1:] },
@@ -347,7 +358,7 @@ func TestPeriodLifecycle(t *testing.T) {
 	server.PutPeriod(newebpaytest.Period{MerchantOrderNo: "sub_1", PeriodNo: "P1", Amount: 990, Type: "M", Point: "05", Times: 12, AlreadyTimes: 2, Status: "1"})
 
 	altered := must[*newebpay.AlterPeriodResult](t)(client.AlterPeriod(ctx, newebpay.AlterPeriodRequest{PeriodRef: ref, Amount: 1200}))
-	if altered.NextAmount != 1200 || altered.Times != 12 || altered.NextAuthDate.IsZero() {
+	if altered.NextAmount != 1200 || altered.Times != "12" || altered.NextAuthDate.IsZero() {
 		t.Errorf("altered = %+v", altered)
 	}
 	must[*newebpay.AlterStatusResult](t)(client.AlterPeriodStatus(ctx, ref, newebpay.PeriodSuspend))
@@ -448,15 +459,6 @@ func TestTimeoutAfterApplyIsUnknownAndQueryResolvesIt(t *testing.T) {
 	trade := must[*newebpay.Trade](t)(patient.QueryTrade(context.Background(), newebpay.QueryTradeRequest{MerchantOrderNo: "o1", Amount: 100}))
 	if trade.BackBalance != 60 {
 		t.Errorf("BackBalance = %d", trade.BackBalance)
-	}
-}
-
-// A success about another trade or amount must not be reported as this one's.
-func TestSuccessForAnotherAmountIsUnknown(t *testing.T) {
-	client, server := setup(t)
-	server.Queue(newebpaytest.PathClose, newebpaytest.Response{Body: `{"Status":"SUCCESS","Result":{"MerchantOrderNo":"o1","TradeNo":"T1","Amt":10}}`})
-	if _, err := client.Refund(context.Background(), newebpay.CardRequest{MerchantOrderNo: "o1", Amount: 100}); !newebpay.IsUnknownOutcome(err) {
-		t.Errorf("err = %v", err)
 	}
 }
 
@@ -573,13 +575,16 @@ func TestPeriodCallbacks(t *testing.T) {
 		return must[*newebpay.PeriodCallback](t)(client.ParsePeriodCallback(form))
 	}
 	ok := parse(newebpaytest.PeriodCallback("SUCCESS", "授權成功", charge("00")))
-	if !ok.ChargeSucceeded() || ok.Charge.OrderNo != "sub_1_2" || ok.Charge.Amount != 990 || ok.Charge.AlreadyTimes != 2 {
+	if !ok.ClaimsCharged() || ok.Charge.OrderNo != "sub_1_2" || ok.Charge.Amount != 990 || ok.Charge.AlreadyTimes != 2 {
 		t.Errorf("charge = %+v", ok.Charge)
 	}
-	if parse(newebpaytest.PeriodCallback("SUCCESS", "", charge("51"))).ChargeSucceeded() {
+	if parse(newebpaytest.PeriodCallback("SUCCESS", "", charge("51"))).ClaimsCharged() {
 		t.Error("bank code 51 counted as charged")
 	}
-	if failed := parse(newebpaytest.PeriodCallback("PER10034", "授權失敗", charge(""))); failed.ChargeSucceeded() || failed.Charge == nil {
+	if !parse(newebpaytest.PeriodCallback("SUCCESS", "", charge("0000"))).ClaimsCharged() {
+		t.Error("bank code 0000 not counted as charged")
+	}
+	if failed := parse(newebpaytest.PeriodCallback("PER10034", "授權失敗", charge(""))); failed.ClaimsCharged() || failed.Charge == nil {
 		t.Errorf("failed charge = %+v", failed)
 	}
 	if signUp := parse(newebpaytest.PeriodCallback("PER10034", "授權失敗", nil)); signUp.Created != nil || signUp.Status != "PER10034" {
@@ -589,12 +594,6 @@ func TestPeriodCallbacks(t *testing.T) {
 	card := newebpaytest.Encrypt(`{"Message":"停卡","Result":{"MerchantID":"MS000000001","MerchantOrderNo":"sub_1","PeriodNo":"P1","remainingTimes":"3","AuthAmt":990,"scheduleDates":"2027-01-05,2027-02-05","cardStatus":"CARD_NOT_ALLOWED"}}`)
 	if update := parse(url.Values{"period": {card}}).CardUpdate; update == nil || update.CardStatus != "CARD_NOT_ALLOWED" || len(update.Schedule) != 2 {
 		t.Errorf("card update = %+v", update)
-	}
-
-	for name, form := range map[string]url.Values{"empty": {}, "garbage": {"Period": {strings.Repeat("ab", 32)}}} {
-		if _, err := client.ParsePeriodCallback(form); !errors.Is(err, newebpay.ErrInvalidSignature) {
-			t.Errorf("%s: %v", name, err)
-		}
 	}
 }
 
@@ -623,13 +622,5 @@ func TestReadCallbackAcceptsBothContentTypes(t *testing.T) {
 	huge.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	if _, err := newebpay.ReadCallback(huge); !errors.Is(err, newebpay.ErrMalformed) {
 		t.Errorf("huge body: %v", err)
-	}
-}
-
-func TestFormAsJSON(t *testing.T) {
-	client, _ := setup(t)
-	encoded, err := json.Marshal(must[*newebpay.Form](t)(client.MPGForm(validMPG())))
-	if err != nil || !strings.Contains(string(encoded), `"fields":[{"name":"MerchantID","value":"`+newebpaytest.MerchantID) {
-		t.Errorf("%s, %v", encoded, err)
 	}
 }

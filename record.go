@@ -159,10 +159,11 @@ func (r *reader) need(name string) string {
 	return value
 }
 
-// integer returns zero for an absent, null or empty parameter.
+// integer returns zero for an absent, null or empty parameter, and for the
+// "-" NewebPay writes when there is no value.
 func (r *reader) integer(name string) int64 {
 	value := r.str(name)
-	if value == "" {
+	if value == "" || value == "-" {
 		return 0
 	}
 	number, err := strconv.ParseInt(value, 10, 64)
@@ -173,7 +174,9 @@ func (r *reader) integer(name string) int64 {
 }
 
 func (r *reader) needInteger(name string) int64 {
-	r.need(name)
+	if r.need(name) == "-" {
+		r.fail(name, "is missing")
+	}
 	return r.integer(name)
 }
 

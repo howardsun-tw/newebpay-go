@@ -250,8 +250,10 @@ type AlterPeriodResult struct {
 	PeriodRef
 	NextAmount   int64
 	NextAuthDate time.Time
-	Times        int64
-	Message      string
+	// Times is the new total, as text because an unlimited mandate may not
+	// have a number.
+	Times   string
+	Message string
 	// Raw holds every returned parameter. ExtDay is the card's expiry.
 	Raw map[string]string
 }
@@ -299,7 +301,7 @@ func (c *Client) AlterPeriod(ctx context.Context, req AlterPeriodRequest) (*Alte
 		PeriodRef:    r.periodRef(),
 		NextAmount:   r.integer("NewNextAmt"),
 		NextAuthDate: r.time("NewNextTime"),
-		Times:        r.integer("PeriodTimes"),
+		Times:        r.str("PeriodTimes"),
 		Message:      rec.top.get("Message"),
 		Raw:          rec.raw(),
 	}
@@ -351,10 +353,7 @@ func (c *Client) QueryPeriod(ctx context.Context, ref PeriodRef) (*Period, error
 	if err != nil {
 		return nil, err
 	}
-	if len(rec.result) == 0 {
-		// Status would otherwise be read from the envelope.
-		return nil, unknown(op, status, errors.New("answer carries no Result"))
-	}
+	// Not body(): without a Result, Status would be read from the envelope.
 	r := &reader{fields: rec.result}
 	period := &Period{
 		PeriodRef:    r.periodRef(),

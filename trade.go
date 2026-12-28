@@ -60,6 +60,7 @@ const (
 
 // QueryTradeRequest identifies one trade.
 type QueryTradeRequest struct {
+	// MerchantOrderNo may also be the OrderNo of a [PeriodCharge].
 	MerchantOrderNo string
 	// Amount must equal the order amount; it is part of the signature.
 	Amount int64
@@ -159,7 +160,7 @@ func settlementState(code string) SettlementState {
 func (c *Client) QueryTrade(ctx context.Context, req QueryTradeRequest) (*Trade, error) {
 	const op = "QueryTrade"
 	check := &checker{op: op}
-	check.orderNo("MerchantOrderNo", req.MerchantOrderNo)
+	check.orderNoUpTo("MerchantOrderNo", req.MerchantOrderNo, maxQueryOrderNo)
 	check.amount("Amount", req.Amount, maxAmount)
 	if check.err != nil {
 		return nil, check.err

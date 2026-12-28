@@ -53,6 +53,9 @@ type Trade struct {
 	CloseStatus     string
 	BackStatus      string
 	BackBalance     int64
+	// Extra adds or replaces parameters in the answer to a query. They are not
+	// part of the signature.
+	Extra map[string]any
 }
 
 // Period is one stored mandate. Status is NewebPay's code: "1" active, "3"
@@ -334,11 +337,15 @@ func (s *Server) answerTrade(path string, p map[string]string) string {
 
 	switch path {
 	case PathQuery:
-		return signed(map[string]any{
+		answer := map[string]any{
 			"TradeStatus": trade.TradeStatus, "PaymentType": trade.PaymentType, "CloseStatus": trade.CloseStatus,
 			"BackStatus": trade.BackStatus, "BackBalance": strconv.FormatInt(trade.BackBalance, 10),
 			"CloseAmt": nil, "CreateTime": "2026-12-28 10:00:00", "PayTime": "2026-12-28 10:01:00", "FundTime": "0000-00-00",
-		})
+		}
+		for name, value := range trade.Extra {
+			answer[name] = value
+		}
+		return signed(answer)
 	case PathCancel:
 		if amount != trade.Amount {
 			return refusal(path, "TRA10050", "金額不符")

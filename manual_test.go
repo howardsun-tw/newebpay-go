@@ -97,7 +97,7 @@ func TestManualPeriodCreatedCallback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Created == nil || got.Charge != nil || got.ChargeSucceeded() {
+	if got.Created == nil || got.Charge != nil || got.ClaimsCharged() {
 		t.Fatalf("callback = %+v", got)
 	}
 	created := got.Created
@@ -167,6 +167,10 @@ func TestDecryptPadding(t *testing.T) {
 		if padding > 32 && err == nil {
 			t.Errorf("padding %d was accepted", padding)
 		}
+	}
+	// One block that claims more padding than it has.
+	if _, err := c.decrypt(c.encrypt(strings.Repeat("\x20", 16))[:32]); err == nil {
+		t.Error("padding longer than the data was accepted")
 	}
 	for _, bad := range []string{"", "zz", "00", strings.Repeat("00", 16)} {
 		if _, err := c.decrypt(bad); err == nil {

@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const maxCallbackBytes = 1 << 20
@@ -206,9 +207,11 @@ type PeriodCallback struct {
 // NewebPay cancels. Decide from the [PeriodStart] you sent.
 type PeriodCreated struct {
 	PeriodRef
-	Type      PeriodType
-	Amount    int64
-	AuthTimes int64
+	Type   PeriodType
+	Amount int64
+	// AuthTimes is the number of charges, as text because an unlimited mandate
+	// may not have one.
+	AuthTimes string
 	Schedule  []time.Time // DateArray
 
 	// Set for StartTenDollarCheck and StartChargeNow.
@@ -251,32 +254,59 @@ type PeriodCardUpdate struct {
 	Schedule       []time.Time
 }
 
-// ChargeSucceeded reports a scheduled charge that was authorised. It is false
-// for a sign-up, whose first charge is described by Created.
-func (p *PeriodCallback) ChargeSucceeded() bool {
+// ClaimsCharged reports that the callback says a scheduled charge was
+// authorised. It is a claim, not proof: see [Client.ParsePeriodCallback]. It is
+// false for a sign-up, whose first charge is described by Created.
+func (p *PeriodCallback) ClaimsCharged() bool {
 	return p.Charge != nil && p.Status == statusSuccess &&
 		(p.Charge.RespondCode == "00" || p.Charge.RespondCode == "0000")
 }
 
+// errPeriodCallback is the only error of ParsePeriodCallback. Telling a wrong
+// padding from an unreadable payload would let an attacker who can send
+// callbacks decrypt and forge them (a CBC padding oracle).
+var errPeriodCallback = errors.New("period callback cannot be authenticated or read")
+
 // ParsePeriodCallback decrypts a periodic payment notification.
 //
-// NewebPay sends no signature with it. That it decrypts shows it was made with
-// the store's keys, but encryption alone does not detect tampering, so compare
-// the amount with your own record and confirm the mandate with
-// [Client.QueryPeriod]. Answer with HTTP 200 once the result is stored.
+// NewebPay encrypts it but does not sign it, and this encryption does not
+// detect tampering. Before granting anything valuable, compare the amount with
+// your own record and look the charge up at NewebPay. An unguessable token in
+// each NotifyURL also keeps strangers from sending callbacks at all.
+//
+// Every failure is the same [ErrInvalidSignature]. Give all of them the same
+// HTTP answer; the reason goes to [Config.Logf] only. Only JSON payloads are
+// accepted, which is what [Client.PeriodForm] asks for: a mandate created
+// elsewhere with RespondType String cannot be read.
+//
+// Answer with HTTP 200 once the result is stored.
 func (c *Client) ParsePeriodCallback(form url.Values) (*PeriodCallback, error) {
 	const op = "ParsePeriodCallback"
+	callback, err := c.parsePeriodCallback(form)
+	if err != nil {
+		c.cfg.Logf("newebpay: op=%s refused: %v", op, err)
+		return nil, &Error{Op: op, Kind: KindInvalidSignature, Err: errPeriodCallback}
+	}
+	return callback, nil
+}
+
+func (c *Client) parsePeriodCallback(form url.Values) (*PeriodCallback, error) {
 	encrypted := form.Get("Period")
 	if encrypted == "" {
 		encrypted = form.Get("period")
 	}
 	plain, err := c.decrypt(encrypted)
 	if err != nil {
-		return nil, &Error{Op: op, Kind: KindInvalidSignature, Err: err}
+		return nil, err
 	}
-	rec, err := decodeRecord(plain)
+	// A forged ciphertext starts with a block the attacker cannot choose. A
+	// query string would absorb that garbage as one more parameter.
+	if !utf8.ValidString(plain) {
+		return nil, errors.New("payload is not UTF-8")
+	}
+	rec, err := decodeJSONRecord(plain)
 	if err != nil {
-		return nil, &Error{Op: op, Kind: KindMalformed, Err: err}
+		return nil, err
 	}
 
 	body := rec.body()
@@ -319,7 +349,7 @@ func (c *Client) ParsePeriodCallback(form url.Values) (*PeriodCallback, error) {
 			PeriodRef:   r.periodRef(),
 			Type:        PeriodType(r.str("PeriodType")),
 			Amount:      r.needInteger("PeriodAmt"),
-			AuthTimes:   r.integer("AuthTimes"),
+			AuthTimes:   r.str("AuthTimes"),
 			Schedule:    r.dates("DateArray"),
 			AuthTime:    r.time("AuthTime"),
 			TradeNo:     r.str("TradeNo"),
@@ -328,11 +358,14 @@ func (c *Client) ParsePeriodCallback(form url.Values) (*PeriodCallback, error) {
 			RespondCode: r.str("RespondCode"),
 		}
 	}
+	if callback.Created != nil || callback.Charge != nil || callback.CardUpdate != nil {
+		r.need("MerchantID")
+	}
 	if r.err != nil {
-		return nil, &Error{Op: op, Kind: KindMalformed, Err: r.err}
+		return nil, r.err
 	}
 	if err := c.sameMerchant(r.str("MerchantID")); err != nil {
-		return nil, &Error{Op: op, Kind: KindInvalidSignature, Err: err}
+		return nil, err
 	}
 	return callback, nil
 }
