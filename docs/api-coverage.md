@@ -60,3 +60,25 @@ one payment, query, refund and mandate on the testing host with your own store.
   callback that uses it returns `ErrMalformed`.
 - `RespondType=String` in requests. The SDK always asks for JSON. It reads both formats, except
   in periodic callbacks, where it accepts only JSON because they carry no signature.
+
+## Experimental card agreements
+
+The NDNT manual was unavailable. The testing-only implementation follows
+[depresto's client and types at 126d940](https://github.com/depresto/newebpay-mpg-sdk/tree/126d94054df4ca45c1f46d541cf9459a95d1020b/src).
+Local tests exercise simulated responses. They cannot establish merchant
+eligibility, live API compatibility or authorization rules.
+
+- P1 uses MPG with explicit version 2.4 from the agreement type example.
+  The reference implementation defaults to 2.0 and its form test checks 2.0.
+  Neither proves which version the gateway accepts. The typed recurring purpose
+  (`UseFor=2`) and 3-D Secure flag take precedence over the README's free text.
+- The signed MPG result must identify a paid card order and contain `TokenValue`.
+  If supplied, `TokenTerm` must match. A payment may succeed without a binding.
+- Pn uses version 2.4, `TokenSwitch=on` and the original payer ID as specified
+  in the request type. The README omits the latter two fields. The result may be
+  an object or an encrypted JSON string. Only a matching order, merchant, amount,
+  trade number and approval code 00 qualify as an authorization.
+
+Before enabling production, confirm these assumptions with the official manual
+and a test merchant. Check 3-D Secure challenges, token expiry, revocation,
+duplicate orders, timeouts and whether a free trial can start without a charge.

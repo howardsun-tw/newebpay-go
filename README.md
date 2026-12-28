@@ -38,6 +38,26 @@ One client serves both manuals: they share the host, the store and the keys.
 | `AlterPeriodStatus`, `AlterPeriod`, `QueryPeriod` | 修改／查詢委託 NPA-B051–B053 |
 | `ReadCallback`, `ParseTradeCallback`, `ParsePeriodCallback` | NotifyURL, ReturnURL, CustomerURL |
 
+## Experimental card agreements (testing only)
+
+Use a client with `Environment: newebpay.Testing` and test credentials. Production
+and alternative hosts are rejected. This flow has only been tested locally.
+See [wire assumptions](docs/api-coverage.md#experimental-card-agreements).
+
+1. Call `TokenCheckoutForm` with a positive initial amount, a unique order number,
+   a stable payer ID in `TokenTerm`, and distinct notification and return URLs.
+   Save the request with the order and submit the signed form in the payer’s browser.
+2. Pass the callback form and the stored request to `ParseTokenCallback`. Deduplicate
+   by trade number. Store the returned `TokenValue` securely with the original
+   `TokenTerm`. Never log the callback, binding, or charge request.
+3. Call `ChargeToken` with that pair, a new order number, the amount, description,
+   payer email and cardholder name. A successful response indicates authorization.
+   If the outcome is unknown, query the order before attempting another payment.
+
+The standard MPG `TokenTerm` option only remembers a card at checkout.
+Zero-amount verification, token status queries and unbinding are unverified
+and unsupported.
+
 ## Three rules
 
 **1. The payment page opens from the payer's browser.** `MPGForm` and `PeriodForm` return

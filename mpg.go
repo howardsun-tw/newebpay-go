@@ -152,7 +152,10 @@ type MPGRequest struct {
 // MPGForm builds the signed form that opens NewebPay's payment page. It
 // performs no I/O.
 func (c *Client) MPGForm(req MPGRequest) (*Form, error) {
-	const op = "MPGForm"
+	return c.mpgForm("MPGForm", req, false)
+}
+
+func (c *Client) mpgForm(op string, req MPGRequest, agreement bool) (*Form, error) {
 	if err := req.validate(op); err != nil {
 		return nil, err
 	}
@@ -160,7 +163,13 @@ func (c *Client) MPGForm(req MPGRequest) (*Form, error) {
 	p.text("MerchantID", c.cfg.MerchantID)
 	p.text("RespondType", "JSON")
 	p.text("TimeStamp", c.timestamp())
-	p.text("Version", mpgVersion)
+	version := mpgVersion
+	if agreement {
+		version = agreementVersion
+		p.flag("CREDITAGREEMENT", true)
+		p.text("UseFor", "2")
+	}
+	p.text("Version", version)
 	p.text("MerchantOrderNo", req.MerchantOrderNo)
 	p.text("Amt", amountText(req.Amount))
 	p.text("ItemDesc", req.ItemDesc)
@@ -212,7 +221,7 @@ func (c *Client) MPGForm(req MPGRequest) (*Form, error) {
 			{"MerchantID", c.cfg.MerchantID},
 			{"TradeInfo", tradeInfo},
 			{"TradeSha", c.hashData(tradeInfo)},
-			{"Version", mpgVersion},
+			{"Version", version},
 			{"EncryptType", "0"},
 		},
 	}, nil
@@ -272,11 +281,7 @@ func (req MPGRequest) validate(op string) error {
 	c.layout("ExpireDate", req.ExpireDate, "20060102", "20261231")
 	c.layout("ExpireTime", req.ExpireTime, "150405", "235959")
 
-	if len(req.TokenTerm) > 20 || strings.ContainsFunc(req.TokenTerm, func(r rune) bool {
-		return !isAlnum(r) && !strings.ContainsRune("._@-", r)
-	}) {
-		c.fail("TokenTerm", `must be at most 20 letters, digits or ". _ @ -"`)
-	}
+	c.tokenTerm(req.TokenTerm)
 	c.between("TokenTermDemand", req.TokenTermDemand, 0, 4)
 	for _, bank := range req.BankTypes {
 		if !slices.Contains([]string{"BOT", "HNCB", "KGI"}, bank) {
@@ -380,4 +385,12 @@ func joinInts(values []int) string {
 		parts[i] = strconv.Itoa(value)
 	}
 	return strings.Join(parts, ",")
+}
+
+func (c *checker) tokenTerm(term string) {
+	if len(term) > 20 || strings.ContainsFunc(term, func(r rune) bool {
+		return !isAlnum(r) && !strings.ContainsRune("._@-", r)
+	}) {
+		c.fail("TokenTerm", `must be at most 20 letters, digits or ". _ @ -"`)
+	}
 }
